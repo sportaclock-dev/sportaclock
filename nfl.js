@@ -4,8 +4,8 @@ import { espnTry } from "./espn.js";
    The whole NFL season via ESPN's public (undocumented) API.
    - Preseason, regular season and playoffs, fetched per season type
    - Cached in memory for 60 minutes
-   - No scores here: board.js adds them from nfl-is/data.js, and
-     leaves them out for anyone hiding scores.
+   - Scores as of the hourly fetch. board.js lays today's fresher ones
+     on top, and leaves them out for anyone hiding scores.
    - If ESPN is down, getNfl() serves the last good copy, or null.
 
    WHAT BROKE IN SEPTEMBER 2026
@@ -14,14 +14,14 @@ import { espnTry } from "./espn.js";
    The tab lived on a stale cache until the next restart, then showed
    only the fallback list. Worse, a failure wasn't remembered, so every
    visit asked again, and three refusals in a row trip espn.js's
-   breaker, pausing golf and /nfl too.
+   breaker, pausing every sport.
 
    What works is `dates=<year>&seasontype=<n>`, but <year> is the
    CALENDAR year: dates=2026 also returns last season's January games
    and leaves out this season's weeks 17–18 (January 2027). So we ask
    for each calendar year a season type spans and keep only events
    whose season.year is ours. Checked against 2026: 272 regular-season
-   games, as it should be. nfl-is/data.js does the same.
+   games, as it should be.
    ============================================================ */
 
 const SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard";
@@ -60,7 +60,7 @@ const SEASON_TYPE = {
   },
 };
 
-function mapEvent(ev) {
+export function nflEvent(ev) {
   const comp = ev.competitions && ev.competitions[0];
   if (!comp) return null;
 
@@ -79,9 +79,12 @@ function mapEvent(ev) {
     id: ev.id,
     date: ev.date, // ISO 8601 UTC
     tbc: comp.timeValid === false, // the day is known, the kickoff isn't
-    // team display names + logos only — NO score fields are copied over
+    homeId: homeC.team.id,
+    awayId: awayC.team.id,
     home: homeC.team.displayName,
     away: awayC.team.displayName,
+    homeScore: homeC.score, // "0" before kickoff; the state tells
+    awayScore: awayC.score,
     homeLogo: homeC.team.logo || null,
     awayLogo: awayC.team.logo || null,
     venue: (comp.venue && comp.venue.fullName) || "",
@@ -93,6 +96,8 @@ function mapEvent(ev) {
     // pre | in | post → the client treats "in" as live, "post" as finished
     state:
       (ev.status && ev.status.type && ev.status.type.state) || "pre",
+    status: ev.status?.type?.name || "", // postponed and cancelled say so here
+    detail: ev.status?.type?.shortDetail || "",
   };
 }
 
@@ -128,7 +133,7 @@ async function fetchSeason() {
     }
   }
   const events = collapseUndecided([...byId.values()]
-    .map(mapEvent)
+    .map(nflEvent)
     .filter(Boolean)
     .sort((a, b) => new Date(a.date) - new Date(b.date)));
   if (events.length === 0) throw new Error("ESPN returned no events");

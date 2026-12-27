@@ -33,8 +33,24 @@ a, .link { color: var(--mark); font-weight: 600 }
 :focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; border-radius: 6px }
 
 /* ---------- header ---------- */
-header .in { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 64px }
-.logo { display: flex; align-items: center; gap: 9px; padding: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em }
+header { border-bottom: 1px solid var(--rule) }
+header .in { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 12px }
+.sports { display: flex; gap: 20px; order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; position: relative }
+.sports::-webkit-scrollbar { display: none }
+.sports a {
+  flex: none; padding: 10px 0 9px; border-bottom: 3px solid transparent;
+  font-size: 15px; color: var(--soft); text-decoration: none;
+}
+.sports a:hover { color: var(--ink) }
+.sports [aria-current] { border-color: var(--mark); color: var(--ink) }
+.sports :focus-visible { outline-offset: -4px }
+@media (min-width: 960px) {
+  header .in { flex-wrap: nowrap; column-gap: 32px }
+  .sports { order: 0; width: auto; margin-right: auto }
+  .switch { order: 1 }
+  .sports a { padding: 21px 0 18px }
+}
+.logo { min-height: 56px; color: inherit; text-decoration: none; display: flex; align-items: center; gap: 9px; padding: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em }
 .logo svg { width: 28px; height: 28px }
 .logo .hand { stroke: var(--mark); stroke-width: 3 }
 .switch { display: flex; align-items: center; gap: 10px; padding: 0; font-size: 15px; font-weight: 600 }
@@ -77,6 +93,14 @@ header .in { display: flex; align-items: center; justify-content: space-between;
 
 /* ---------- a game ---------- */
 h2 { padding: 18px 0 8px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em }
+h2 a, .name { color: inherit; font-weight: inherit; text-decoration: none }
+h2 a:hover, a.name:hover { text-decoration: underline; text-underline-offset: 3px }
+h3 { margin: 0; padding: 14px 0 6px; font-size: 14px; font-weight: 600; color: var(--soft) }
+h3 small { margin-left: 8px; font-size: 14px; font-weight: 500 }
+h2 + h3 { padding-top: 0 }
+/* A list or a table looks at its own width, not the screen's: it is as
+   narrow in the side column as it is on a phone. */
+.box { container-type: inline-size }
 h2 small { margin-left: 10px; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--soft) }
 .game {
   display: grid; grid-template-columns: 62px minmax(0, 1fr) auto 24px; align-items: center;
@@ -86,7 +110,7 @@ h2 small { margin-left: 10px; font-size: 15px; font-weight: 500; letter-spacing:
 .when small { display: block; font-size: 13px; font-weight: 500; color: var(--soft) }
 .live .when, .live .score { color: var(--mark) }
 .team { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; line-height: 1.65 }
-.team span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.team .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .won, .team.mine { font-weight: 700 }
 .team.mine::after { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mark) }
 .crest {
@@ -125,16 +149,48 @@ h2 small { margin-left: 10px; font-size: 15px; font-weight: 500; letter-spacing:
 aside section:first-child h2 { padding-top: 8px }
 table { width: 100%; border-collapse: collapse; font-size: 15px }
 th, td { padding: 7px 4px; text-align: right; border-top: 1px solid var(--rule) }
-thead th { border: 0; font-size: 13px; font-weight: 500; color: var(--soft) }
+thead th { border: 0; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--soft) }
 th:nth-child(2), td:nth-child(2) { text-align: left }
 th:first-child, td:first-child { width: 28px; text-align: left; color: var(--soft) }
 td:last-child, tr.mine td { font-weight: 700 }
 tr.mine td { color: var(--ink) }
+td { white-space: nowrap }
+td:nth-child(2) { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis }
+.zone td, .detail td { white-space: normal; max-width: none }
+.zone td { padding: 12px 4px 5px; font-size: 13px; font-weight: 600 !important; color: var(--soft); border-top: 2px solid var(--rule) }
+.zone + tr td { border-top: 0 }
+.zone td:empty { padding: 0 }
+.detail td:first-child { padding: 0 4px 10px 32px; border: 0; font-size: 14px; font-weight: 500 }
+.open { min-height: 0; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 4px }
+.tag { margin-left: 8px; font-size: 13px; color: var(--mark) }
 td .crest { width: 20px; height: 20px; margin-right: 8px; vertical-align: -5px }
 .line { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--rule); font-size: 15px }
 .line b { display: block; font-weight: 600 }
+.line b a { color: inherit }
+.line b.inline { color: var(--ink) }
+.line small span { display: block }
 .line small { font-size: 14px; color: var(--soft) }
 .line > span:last-child { flex: none; text-align: right }
+
+/* ---------- sport and team pages ---------- */
+.title { padding-top: 26px; font-size: clamp(30px, 5vw, 44px); font-weight: 800; line-height: 1.1; letter-spacing: -0.025em }
+.title + .cols { padding-top: 6px }
+.title + .cols section:first-child h2, .club + .cols section:first-child h2 { padding-top: 8px }
+.cols > div > .pick { margin: 10px 0 0 }
+.club { display: flex; align-items: center; gap: clamp(16px, 3vw, 28px); padding-top: 26px }
+.club .title { padding: 0 0 4px }
+.club + .cols { padding-top: 10px }
+.crest--big { width: clamp(64px, 11vw, 96px); height: clamp(64px, 11vw, 96px); border-radius: 12px }
+.soft { color: var(--soft) }
+.small { padding-bottom: 10px; font-size: 14px }
+.form { display: flex; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none }
+.form li { width: 28px; border-radius: 6px; background: var(--fill); font-size: 14px; font-weight: 700; line-height: 28px; text-align: center }
+.form .W { background: var(--ink); color: var(--bg) }
+.form .L { color: var(--soft) }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+summary { padding: 11px 0; border-top: 1px solid var(--rule); font-weight: 600; cursor: pointer }
+summary small { margin-left: 4px; font-size: 14px; font-weight: 500; color: var(--soft) }
+.after { padding-top: 18px }
 
 footer { border-top: 1px solid var(--rule); font-size: 14px; color: var(--soft) }
 footer .in { padding-block: 18px 36px }
@@ -142,10 +198,13 @@ footer p { max-width: 80ch }
 footer p + p { margin-top: 6px }
 
 @media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 20px } }
-@media (max-width: 480px) {
+@media (max-width: 480px) { .count { width: 100%; justify-content: space-between } }
+@container (max-width: 480px) {
   .game { grid-template-columns: 50px minmax(0, 1fr) auto 18px; column-gap: 10px }
   .team, .solo b { font-size: 16px }
-  .tv:not(.tv--line) { width: 138px; margin-right: -28px }
-  .count { width: 100%; justify-content: space-between }
+  .tv:not(.tv--line) { width: 154px; margin-right: -28px }
+  /* A long title and the channels don't fit side by side. */
+  .game--solo .tv:not(.tv--line) { display: flex; flex-wrap: wrap; gap: 0 18px; grid-column: 2 / -1; width: auto; margin: 0 }
+  .opt { display: none }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }

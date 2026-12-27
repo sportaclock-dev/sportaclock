@@ -3,7 +3,9 @@
 **Ready. Tick. Kick.** — [www.sportaclock.com](https://www.sportaclock.com)
 
 One day at a time: results, what's on now and what's next, in your own
-timezone, with where to watch it in the UK and the US.
+timezone, with where to watch it in the UK and the US. Behind that a page per
+sport, with the tables and the latest results, and a page per team in football,
+the NFL and the NBA.
 
 ## What it covers
 
@@ -28,27 +30,35 @@ scores** brings the old behaviour back for whoever wants it.
 What didn't change is where it happens. With the switch on, the browser asks
 with `?scores=0` and `withScores()` in `board.js` removes everything that gives
 a result away: score, scorers, shoot-out, podium and the weekend tee times in
-golf, which go out in order of score. The table isn't asked for at all. A
-hidden score was never sent, so no bug in the page can show it. One game is
-opened with `/api/score/:id`.
+golf, which go out in order of score. `sports.js` does the same for tables,
+standings, goal tallies and golf's winners. A hidden score was never sent, so no
+bug in the page can show it. One game is opened with `/api/score/:id`.
 
-A new field that tells a result must be added to `withScores()` and its test.
+A new field that tells a result must be withheld in one of those two, with a
+test.
 
 ## How it's put together
 
 ```
 index.html          page shell, meta tags, fonts
-src/App.jsx         the page
+src/App.jsx         the frame around every page, and which page it is
+src/Today.jsx       the front page
+src/Sport.jsx       a page per sport and a page per team
+src/ui.jsx          what they share: a link, a game, a list of games, a table
+src/data.js         everything the page fetches
+src/routes.js       the addresses, used by the page and the server
 src/schedule.js     which day a game is on, what is yours, what is on a break
 src/tv.js           UK channels, from the broadcasting deals
 src/styles.css      all styling; every colour is a token, light and dark
 server.js           Express: routes and static hosting
-board.js            every sport as one list, live scores, the table
+pages.js            index.html with the right title and address for each page
+board.js            every sport as one list, live scores
+sports.js           tables, golf's winners, teams and squads
+source.js           fetching from ESPN and remembering the answer
 iceland.js          Besta deildin
 darts.js            the PDC calendar, updated by hand
 nfl.js  golf.js     the NFL schedule and the golf rounds
 espn.js             the one door to ESPN, with a shared circuit breaker
-nfl-is/             NFL á íslensku, at /nfl
 ```
 
 | Route | Returns |
@@ -56,9 +66,19 @@ nfl-is/             NFL á íslensku, at /nfl
 | `GET /api/board` | the whole season, every sport |
 | `GET /api/live` | games within twelve hours of now; the page asks every 30 s while one is on |
 | `GET /api/score/:id` | one game with its result |
-| `GET /api/table` | the Premier League table |
+| `GET /api/sport/:sport` | that sport's tables, and golf's latest winners |
+| `GET /api/team/:sport/:id` | where a team stands, and its squad |
 
-The first two take `?scores=0`.
+All but `/api/score` take `?scores=0`.
+
+The pages are `/`, `/football`, `/nfl`, `/nba`, `/ufc`, `/darts`, `/f1`, `/golf`
+and `/football/liverpool-364`, where only the number counts. Only a team in one of
+the tables has a page, so no made-up address is passed on to ESPN.
+
+Until December 2026 `/nfl` was **NFL á íslensku**, a site of its own with
+articles, a glossary and a page per player. It was more than anybody read. Its
+old addresses redirect to the NFL page and the code is in git, last seen in
+commit 2f56041.
 
 ### Days
 
@@ -67,8 +87,8 @@ weekday: that is the night you stay up for it. The day turns at six in the
 morning (`dayOf()`). Games with no kickoff time yet are stored by ESPN as
 midnight US Eastern and stay on their American date.
 
-A sport with nothing on for ten days leaves the filters by itself and moves to
-**Back soon**, with the date it returns.
+A sport with nothing on for ten days moves to **Back soon** on the front page,
+with the date it returns.
 
 ### Football from ESPN
 
@@ -89,11 +109,23 @@ fetched once at boot, so nobody waits for it.
 ### NBA, UFC and darts
 
 - **NBA** is read a month at a time. A night with more than four games shows the
-  ones on US national TV and folds the rest (`fold()`); the NBA filter shows all.
+  ones on US national TV and folds the rest (`fold()`).
 - **UFC** is one row per event at the time the main card starts. ESPN's own event
   date is the first prelim.
 - **Darts** has no free feed, so `darts.js` is typed in from the PDC's calendar
   and needs a visit a few times a year: start times, and the next season.
+
+### Tables and squads
+
+- Tables are at `apis/v2/sports/<sport>/standings`, not under `site/v2`, where the
+  answer is empty. The NFL needs `?level=3` for its divisions. The order inside a
+  group means nothing, so `sports.js` sorts by rank or playoff seed.
+- ESPN's football `coach` names people who left years ago, and clubs have no
+  ground. Both are left out for football and shown for the NFL and the NBA.
+- A squad's appearances and goals are from one competition, not the season.
+- UFC rankings exist but are years old. Golf's table is empty.
+- **Never ask for a whole year of golf to get results**: it is 32 MB. A month is
+  one or two.
 
 ### Channels
 
@@ -215,9 +247,9 @@ npm start       # Express serves dist/ and the API on $PORT, 3000 by default
 npm run dev     # Vite, proxying /api to localhost:3000 (run npm start beside it)
 ```
 
-No keys are needed for the main page. `FOOTBALL_DATA_TOKEN` was used until
-December 2026 and can be removed. The /nfl section reads `GITHUB_TOKEN` and
-`UPSTASH_REDIS_REST_URL` / `_TOKEN`, and works without them.
+No keys are needed. `FOOTBALL_DATA_TOKEN`, `GITHUB_TOKEN` and
+`UPSTASH_REDIS_REST_URL` / `_TOKEN` were used until December 2026 and can be
+removed.
 
 Hosted on Railway via `railway.json` (Nixpacks, `npm start`).
 

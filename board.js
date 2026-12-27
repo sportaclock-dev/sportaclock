@@ -1,16 +1,16 @@
-import { espnTry } from "./espn.js";
-import { getNfl } from "./nfl.js";
+import { cached, espn, num, orThrow, store, HOUR, MIN } from "./source.js";
+import { getNfl, nflEvent } from "./nfl.js";
 import { getGolf } from "./golf.js";
 import { icelandGames } from "./iceland.js";
 import { dartsGames } from "./darts.js";
-import { getGames as getNflScores } from "./nfl-is/data.js";
 /* ============================================================
    board.js — every sport as one list of games.
 
      GET /api/board          the whole season, all sports
      GET /api/live           only the games around now (polled often)
      GET /api/score/:id      one game's result
-     GET /api/table          the Premier League table
+
+   Tables, teams and squads are in sports.js.
 
    SCORES ARE A CHOICE, AND THE SERVER MAKES IT TRUE.
    Until December 2026 this site never sent a score. Now it does,
@@ -27,53 +27,7 @@ import { getGames as getNflScores } from "./nfl-is/data.js";
    for the season, single days for what is on now.
    ============================================================ */
 
-const SITE = "https://site.api.espn.com/apis/site/v2/sports";
-const TABLE = "https://site.api.espn.com/apis/v2/sports/soccer/eng.1/standings";
-const MIN = 60 * 1000;
-const HOUR = 60 * MIN;
-
-/* ---------- cache: TTL, shared in-flight fetch, stale on error ----------
-   An expired value is still served while its replacement is fetched, so no
-   visitor waits for a season sweep. `fresh` is for what must not lag: a
-   match being played. */
-const store = new Map();
-const FAIL_WAIT = 2 * MIN; // a refusal is remembered, or every visitor retries it
-
-async function cached(key, ttl, load, { fresh = false } = {}) {
-  const hit = store.get(key) || {};
-  const now = Date.now();
-  const usable = hit.value !== undefined;
-  if (usable && now - hit.at < ttl) return hit.value;
-  if (hit.pending) return usable && !fresh ? hit.value : hit.pending;
-  if (hit.failedAt && now - hit.failedAt < FAIL_WAIT) return hit.value ?? null;
-  const pending = load().then(
-    (value) => { store.set(key, { at: Date.now(), value }); return value; },
-    (err) => {
-      console.error(`[board] ${key}: ${err.message}`);
-      store.set(key, { at: hit.at, value: hit.value, failedAt: Date.now() });
-      return hit.value ?? null;
-    },
-  );
-  store.set(key, { ...hit, pending });
-  return usable && !fresh ? hit.value : pending;
-}
-
-// For the sources that keep their own cache and answer null when they have
-// nothing: a null must count as a failure here, not as an empty season.
-const orThrow = (load) => async () => {
-  const v = await load();
-  if (!v) throw new Error("no data");
-  return v;
-};
-
-async function espn(path) {
-  const r = await espnTry(path.startsWith("http") ? path : `${SITE}/${path}`);
-  if (!r.ok) throw new Error(r.note || `ESPN ${r.status}`);
-  return r.data;
-}
-
 /* ---------- small shared pieces ---------- */
-const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
 const US_NAMES = { "USA Net": "USA Network", "NFL Net": "NFL Network", Tele: "Telemundo" };
 const SPANISH = new Set(["Tele", "Telemundo", "Universo", "UniMás", "TUDN", "Univision", "ESPN Deportes"]);
@@ -113,7 +67,7 @@ const ROUND = {
 };
 
 const CLUB = { "C Palace": "Crystal Palace", "Man Utd": "Man United" };
-const clubName = (t) => CLUB[t.shortDisplayName] || t.shortDisplayName || t.displayName;
+export const clubName = (t) => CLUB[t.shortDisplayName] || t.shortDisplayName || t.displayName;
 
 export function footballGame(ev, comp) {
   const c = ev?.competitions?.[0];
@@ -330,39 +284,37 @@ async function ufcGames() {
 }
 
 /* ---------- NFL ----------
-   The schedule and channels come from nfl.js, the scores from the /nfl
-   section's data, which already keeps the current week fresh. */
-export function nflGame(e, s) {
+   The season comes from nfl.js. A team's id is ESPN's, with "nfl-" in front
+   so that no other sport's team can share it. */
+export function nflGame(e) {
   const nick = (n) => String(n || "").split(" ").pop();
-  const team = (name, logo) => (name ? { id: `nfl-${nick(name).toLowerCase()}`, name: nick(name), logo } : null);
-  const raw = s?.state || e.state;
-  const state = raw === "in" ? "live" : raw === "post" ? "post" : "pre";
-  const known = s && s.home.score != null && s.away.score != null;
+  const team = (id, name, logo) => (name ? { id: `nfl-${id}`, name: nick(name), logo } : null);
+  const state = stateOf({ name: e.status, state: e.state });
+  const played = state === "live" || state === "post";
   return {
     id: `n${e.id}`,
     sport: "nfl",
     comp: "nfl",
-    start: s?.date || e.date,
+    start: e.date,
     tbc: e.tbc === true,
     state,
-    clock: state === "live" ? s?.detail || "" : "",
-    home: team(e.home, e.homeLogo),
-    away: team(e.away, e.awayLogo),
+    clock: state === "live" ? e.detail || "" : "",
+    home: team(e.homeId, e.home, e.homeLogo),
+    away: team(e.awayId, e.away, e.awayLogo),
     title: e.home ? "" : e.title,
     round: e.label,
     tv: usTv(e.tv),
-    score: known && state !== "pre" ? { h: s.home.score, a: s.away.score, pens: null } : null,
+    score: played && num(e.homeScore) != null ? { h: num(e.homeScore), a: num(e.awayScore), pens: null } : null,
     goals: [],
   };
 }
 
+const nflPart = (_, day, ttl, opts) => cached(`nfl:${day}`, ttl, async () =>
+  ((await espn(`football/nfl/scoreboard?dates=${day}&limit=100`)).events || []).map(nflEvent).filter(Boolean).map(nflGame), opts);
+
 async function nflGames() {
-  const [season, live] = await Promise.all([
-    cached("nfl", 10 * MIN, orThrow(getNfl)),
-    cached("nfl-scores", 20 * 1000, orThrow(getNflScores)),
-  ]);
-  const byId = new Map((live?.games || []).map((g) => [g.id, g]));
-  return (season?.events || []).map((e) => nflGame(e, byId.get(String(e.id))));
+  const season = await cached("nfl", 10 * MIN, orThrow(getNfl));
+  return withToday((season?.events || []).map(nflGame), nflPart);
 }
 
 /* ---------- Formula 1 ---------- */
@@ -554,25 +506,6 @@ export const nearNow = (g, now = Date.now()) => {
   return t > now - 12 * HOUR && t < now + 12 * HOUR;
 };
 
-async function getTable() {
-  return cached("table", 10 * MIN, async () => {
-    const entries = (await espn(TABLE)).children?.[0]?.standings?.entries || [];
-    if (!entries.length) throw new Error("empty table");
-    return entries.map((e) => {
-      const stat = (n) => e.stats?.find((s) => s.name === n);
-      return {
-        id: String(e.team.id),
-        name: clubName(e.team),
-        logo: e.team.logos?.[0]?.href || null,
-        rank: num(stat("rank")?.value),
-        played: num(stat("gamesPlayed")?.value),
-        gd: num(stat("pointDifferential")?.value),
-        points: num(stat("points")?.value),
-      };
-    }).sort((a, b) => a.rank - b.rank);
-  });
-}
-
 export function mountBoard(app) {
   // Fetch everything at boot, before the first visitor asks for it.
   setTimeout(() => getBoard().catch(() => {}), 200);
@@ -593,9 +526,5 @@ export function mountBoard(app) {
     const g = (await getBoard()).games.find((x) => x.id === req.params.id);
     if (!g) return res.status(404).json({ error: "not found" });
     send(res, g, 10);
-  }));
-
-  app.get("/api/table", wrap(async (req, res) => {
-    send(res, { rows: await getTable() || [] }, 60);
   }));
 }

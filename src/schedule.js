@@ -2,12 +2,16 @@
    What goes on which day, and what counts as yours.
    Plain functions, so the tests need no browser.
    ============================================================ */
+import { SPORTS } from "./routes.js";
+
 export const HOUR = 3600000;
 export const DAY = 24 * HOUR;
 
+export { SPORTS } from "./routes.js";
+
 /* The owner's teams, by the ids board.js sends. */
 export const MINE = {
-  teams: ["364", "nfl-eagles"], // Liverpool, Philadelphia Eagles
+  teams: ["364", "nfl-21"], // Liverpool, Philadelphia Eagles
   f1: ["Race", "Qualifying", "Sprint", "Sprint qualifying"],
 };
 
@@ -16,7 +20,6 @@ export const COMPS = [
   ["is", "Besta deildin"], ["nfl", "NFL"], ["nba", "NBA"], ["ufc", "UFC"], ["darts", "Darts"], ["f1", "Formula 1"], ["golf", "Golf"],
 ];
 export const COMP_NAME = Object.fromEntries(COMPS);
-export const SPORTS = { football: "Football", nfl: "NFL", nba: "NBA", ufc: "UFC", darts: "Darts", f1: "Formula 1", golf: "Golf" };
 
 const pad = (n) => String(n).padStart(2, "0");
 export const localKey = (ts) => {
@@ -87,7 +90,7 @@ export function headline(games, now) {
 export const myNext = (games, now, not, count = 6) =>
   games.filter((g) => ahead(g, now) && isMine(g) && g.id !== not?.id).slice(0, count);
 
-/* A sport with nothing on for ten days leaves the filters and waits under
+/* A sport with nothing on for ten days waits under
    "Back soon", if we know when it returns. */
 export function sportsInSeason(games, now) {
   return Object.keys(SPORTS).filter((s) => games.some((g) => {
@@ -106,6 +109,54 @@ export function backSoon(games, soon, now) {
     return [{ sport: s, title: nameOf(next), key, inDays: daysBetween(localKey(now), key) }];
   }).sort((a, b) => a.inDays - b.inDays);
 }
+
+/* ---------- for the sport and team pages ---------- */
+// Practice belongs on the day it is on, not in a list of what's coming, and
+// only what gives points is a result.
+export const played = (games) => games.filter((g) => g.state === "post" && (g.sport !== "f1" || /^(Race|Sprint)$/.test(g.round)))
+  .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+export const coming = (games) => games.filter((g) => g.state === "pre" && (g.sport !== "f1" || MINE.f1.includes(g.round)));
+export const onNow = (games) => games.filter((g) => g.state === "live");
+
+export function byDay(games) {
+  const days = [];
+  for (const g of games) {
+    const key = dayOf(g);
+    if (days.at(-1)?.key !== key) days.push({ key, games: [] });
+    days.at(-1).games.push(g);
+  }
+  return days;
+}
+
+export const gamesOf = (games, id) => games.filter((g) => g.home?.id === id || g.away?.id === id);
+
+// The last five, oldest first. A shoot-out counts as won or lost.
+export function form(games, id) {
+  return played(gamesOf(games, id)).filter((g) => g.score).slice(0, 5).reverse().map((g) => {
+    const s = g.score;
+    const diff = (s.h - s.a || (s.pens ? s.pens.h - s.pens.a : 0)) * (g.home.id === id ? 1 : -1);
+    return { id: g.id, how: diff > 0 ? "W" : diff < 0 ? "L" : "D", what: `${g.home.name} ${s.h}–${s.a} ${g.away.name}` };
+  });
+}
+
+// Darts sessions and days gathered into tournaments.
+export function tournaments(games, now) {
+  const all = new Map();
+  for (const g of games) {
+    const t = all.get(g.title) || { title: g.title, venue: g.venue, uk: g.uk, from: dayOf(g) };
+    all.set(g.title, { ...t, to: dayOf(g), over: g.state === "post" });
+  }
+  // darts.js only holds what was left when it was typed in, so for one that is
+  // under way its first day here is not the day it began.
+  return [...all.values()].filter((t) => !t.over)
+    .map((t) => ({ ...t, when: t.from <= today(now) ? `Until ${dateSpan(t.to, t.to)}` : dateSpan(t.from, t.to) }));
+}
+export const dateSpan = (from, to) => {
+  const [a, b] = [noon(from), noon(to)];
+  const month = (d) => d.toLocaleDateString("en-GB", { month: "short" });
+  if (from === to) return `${a.getDate()} ${month(a)}`;
+  return month(a) === month(b) ? `${a.getDate()}–${b.getDate()} ${month(b)}` : `${a.getDate()} ${month(a)} – ${b.getDate()} ${month(b)}`;
+};
 
 export const near = (g, now) => {
   const t = Date.parse(g.start);

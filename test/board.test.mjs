@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   espnDay, f1Sessions, footballGame, footballSeason, golfRounds, gpName, nbaGame, nflGame, ufcEvent, usTv, withScores,
 } from "../board.js";
+import { nflEvent } from "../nfl.js";
 import { icelandGame } from "../iceland.js";
 import { dartsGames } from "../darts.js";
 
@@ -84,15 +85,19 @@ test("US channels: English ones by their full name", () => {
   assert.deepEqual(usTv(undefined), []);
 });
 
-test("NFL joins the schedule with the score, by nickname", () => {
-  const e = { id: "7", date: "2026-12-25T01:15Z", home: "Philadelphia Eagles", away: "San Francisco 49ers",
-    label: "Week 16", tv: ["Prime Video"], state: "post", tbc: false };
-  const s = { id: "7", date: e.date, state: "post", detail: "", home: { score: 13 }, away: { score: 17 } };
-  const g = nflGame(e, s);
-  assert.deepEqual([g.home.id, g.home.name, g.away.name], ["nfl-eagles", "Eagles", "49ers"]);
+test("NFL: nicknames, ESPN's team id, and a score only once it's played", () => {
+  const side = (homeAway, id, displayName, score) => ({ homeAway, score, team: { id, displayName } });
+  const ev = (state, name = "") => ({ id: "7", date: "2026-12-25T01:15Z", name: "x", season: { type: 2 }, week: { number: 16 },
+    status: { type: { state, name, shortDetail: "3:24 - 3rd" } },
+    competitions: [{ broadcasts: [{ names: ["Prime Video"] }],
+      competitors: [side("home", "21", "Philadelphia Eagles", "13"), side("away", "25", "San Francisco 49ers", "17")] }] });
+  const g = nflGame(nflEvent(ev("post")));
+  assert.deepEqual([g.home.id, g.home.name, g.away.name, g.round], ["nfl-21", "Eagles", "49ers", "Week 16"]);
   assert.deepEqual(g.score, { h: 13, a: 17, pens: null });
-  assert.equal(nflGame(e, undefined).score, null); // preseason has no score source
-  assert.equal(nflGame({ ...e, home: null, away: null, title: "Wild Card" }).title, "Wild Card");
+  assert.equal(nflGame(nflEvent(ev("pre"))).score, null);
+  assert.deepEqual([nflGame(nflEvent(ev("in"))).state, nflGame(nflEvent(ev("in"))).clock], ["live", "3:24 - 3rd"]);
+  assert.equal(nflGame(nflEvent(ev("post", "STATUS_POSTPONED"))).state, "off");
+  assert.equal(nflGame({ id: "8", home: null, away: null, title: "Wild Card", state: "pre" }).title, "Wild Card");
 });
 
 test("F1: sponsors dropped, podium only when it's over", () => {
