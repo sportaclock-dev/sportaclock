@@ -1,7 +1,7 @@
 process.env.TZ = "Atlantic/Reykjavik";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { f1Table, footballTable, golfEvent, nbaConference, nflDivision, squad } from "../sports.js";
+import { f1Table, footballTable, golfEvent, ground, honours, nbaConference, nflDivision, pickStars, squad, star, starList } from "../sports.js";
 import { pageHtml } from "../pages.js";
 import { parseRoute, teamPath } from "../src/routes.js";
 import { byDay, coming, dateSpan, form, played, tournaments } from "../src/schedule.js";
@@ -55,6 +55,28 @@ test("a squad without scores has no goals in it", () => {
   const [h] = squad("football", data, false);
   assert.deepEqual([h.columns.map((c) => c.h), h.rows[0].cells], [["Age"], [27]]);
   assert.deepEqual(squad("nba", null), []);
+});
+
+test("a team's ground is where it plays its home games", () => {
+  const e = (home, fullName, neutralSite = false) => ({ competitions: [{ neutralSite, venue: { fullName }, competitors: [{ homeAway: "home", team: { id: home } }] }] });
+  assert.equal(ground({ events: [e("9", "Tokyo Dome", true), e("9", "Tokyo Dome", true), e("2", "TD Garden"), e("2", "TD Garden"), e("9", "Chase Center")] }, "9"), "Chase Center");
+  assert.equal(ground(null, "9"), "");
+});
+
+test("NBA stars: an injured great is one, three lucky games are not", () => {
+  const p = (id, salary, more = {}) => ({ id, displayName: id, age: 27, position: { displayName: "Center" }, contract: { salary }, ...more });
+  const l = (id, gamesPlayed, avgPoints) => ({ athlete: { id }, statistics: [{ stats: Object.entries({ gamesPlayed, avgPoints, avgRebounds: 4, avgAssists: 2 }).map(([name, value]) => ({ name, value })) }] });
+  const list = starList({ athletes: [p("best", 50e6), p("lucky", 0), p("hurt", 42e6, { injuries: [{ status: "Out" }] }), p("solid", 3e6), p("bench", 2e6)] },
+    { results: [{ leaders: [l("best", 30, 30), l("lucky", 3, 40), l("solid", 28, 17), l("bench", 30, 4), l("sold", 30, 35)] }] });
+  const awards = new Map([["best", [{ name: "MVP", seasons: ["2026", "2025"] }, { name: "Finals MVP", seasons: ["2025"] }, { name: "All-NBA 1st Team", seasons: ["2026"] }, { name: "All-NBA 2nd Team", seasons: ["2023"] }]],
+    ["hurt", [{ name: "All-NBA 3rd Team", seasons: ["2026"] }]]]);
+  const stars = pickStars(list, awards, 2027);
+  assert.deepEqual(stars.map((x) => x.p.id), ["best", "hurt", "solid"]);
+  assert.deepEqual(star(stars[0], true), { id: "best", name: "best", about: "Centre, 27", tag: "", honours: ["2× MVP", "Finals MVP 2025", "2× All-NBA"], avg: ["30.0", "4.0", "2.0"] });
+  assert.equal(star(stars[1], true).avg, null);
+  const hidden = star(stars[0], false);
+  assert.deepEqual([hidden.honours, "avg" in hidden], [["2× MVP", "2× All-NBA"], false]);
+  assert.deepEqual(honours([{ name: "Bob Cousy Award", seasons: ["2018"] }]), []);
 });
 
 test("addresses: a team's number counts, and the old Icelandic ones are unknown", () => {

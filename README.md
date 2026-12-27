@@ -120,9 +120,14 @@ fetched once at boot, so nobody waits for it.
 - Tables are at `apis/v2/sports/<sport>/standings`, not under `site/v2`, where the
   answer is empty. The NFL needs `?level=3` for its divisions. The order inside a
   group means nothing, so `sports.js` sorts by rank or playoff seed.
-- ESPN's football `coach` names people who left years ago, and clubs have no
-  ground. Both are left out for football and shown for the NFL and the NBA.
+- ESPN's football `coach` names people who left years ago, so it is only shown for
+  the NFL and the NBA. The venue on its team pages is as unreliable (8 of 62 were
+  wrong in December 2026), so `ground()` takes it from the home games.
 - A squad's appearances and goals are from one competition, not the season.
+- **The stars of an NBA team** are picked in `pickStars()` from this season's
+  averages, salary and honours. Averages come from
+  `teams/<id>/athletes/statistics`, honours from `athletes/<id>/bio` on
+  `site.web.api.espn.com`, one call per player and kept for a week.
 - UFC rankings exist but are years old. Golf's table is empty.
 - **Never ask for a whole year of golf to get results**: it is 32 MB. A month is
   one or two.

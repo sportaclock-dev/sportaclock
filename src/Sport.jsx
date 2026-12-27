@@ -139,6 +139,22 @@ export function TeamPage({ sport, id, hide, board }) {
       </div>
       <div className="cols">
         <div>
+          {data?.stars?.length > 0 && (
+            <section>
+              <h2>Biggest stars</h2>
+              {data.stars.map((p) => (
+                <Line key={p.id} title={<>{p.name}{p.tag && <small className="tag">{p.tag}</small>}</>}
+                  sub={<>{p.about}{p.honours.length > 0 && <span>{p.honours.join(", ")}</span>}</>}
+                  right={p.avg ? `${p.avg[0]} points` : p.avg === null ? "Not played" : ""}
+                  rightSub={p.avg ? `${p.avg[1]} rebounds, ${p.avg[2]} assists` : p.avg === null ? "this season" : ""} />
+              ))}
+              <p className="soft small">
+                {[!data.hidden && "Averages per game this season.",
+                  data.stars.some((p) => p.honours.some((h) => h.includes("All-NBA"))) && "All-NBA is the league's fifteen best players of a season.",
+                ].filter(Boolean).join(" ")}
+              </p>
+            </section>
+          )}
           <GameList title="On now" games={onNow(games)} />
           <GameList title="Coming up" games={coming(games)} step={5} empty={board ? "Nothing scheduled right now." : "Loading the games…"} />
           <GameList title="Latest results" games={played(games)} step={5} />

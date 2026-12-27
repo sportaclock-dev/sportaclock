@@ -272,6 +272,88 @@ export function squad(sport, data, show = true) {
 
 const PATH = { nfl: "football/nfl", nba: "basketball/nba" };
 
+/* ---------- the stars of an NBA team ----------
+   For somebody who doesn't know the players. Averages alone miss the ones
+   who are injured, and wages miss the young, so it takes three things:
+
+     - points, rebounds and assists per game, added up
+     - half the salary in millions, for whoever has barely played
+     - a lift for the big honours, more if they are recent */
+const BIO = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes";
+const HONOURS = [
+  ["MVP", /^MVP$/, true], ["Finals MVP", /^Finals MVP$/, true],
+  ["Defensive Player of the Year", /^Defensive Player of the Year$/, true], ["All-NBA", /^All-NBA /, true],
+  ["Rookie of the Year", /^Rookie of the Year$/], ["Sixth Man of the Year", /^Sixth Man/],
+  ["Most Improved Player", /^Most Improved/], ["All-Defensive", /^All-Defensive/],
+];
+
+export function honours(awards = []) {
+  return HONOURS.flatMap(([name, re, big]) => {
+    const years = awards.filter((a) => re.test(a.name)).flatMap((a) => a.seasons || []).map(Number).sort((a, b) => b - a);
+    return years.length ? [{ name, big: Boolean(big), last: years[0], text: years.length > 1 ? `${years.length}× ${name}` : `${name} ${years[0]}` }] : [];
+  });
+}
+
+export function starList(roster, stats) {
+  const by = new Map((stats.results?.[0]?.leaders || []).map((l) =>
+    [String(l.athlete.id), Object.fromEntries((l.statistics || []).flatMap((c) => c.stats || []).map((s) => [s.name, s.value]))]));
+  const most = Math.max(0, ...[...by.values()].map((s) => s.gamesPlayed || 0));
+  return (roster.athletes || []).map((p) => {
+    const s = by.get(String(p.id)) || {};
+    const wage = (p.contract?.salary || 0) / 2e6;
+    const made = (s.avgPoints || 0) + (s.avgRebounds || 0) + (s.avgAssists || 0);
+    // Three good games say nothing about a season.
+    return { p, s, wage, worth: s.gamesPlayed && s.gamesPlayed >= most / 5 ? Math.max(made, wage) : wage };
+  });
+}
+
+export function pickStars(list, awards, season, count = 3) {
+  return list.map((x) => {
+    const won = honours(awards.get(String(x.p.id)));
+    const last = Math.max(0, ...won.filter((h) => h.big).map((h) => h.last));
+    return { ...x, won, worth: x.worth + (last >= season - 3 ? 10 : last ? 5 : 0) };
+  }).sort((a, b) => b.worth - a.worth).slice(0, count);
+}
+
+const teamStars = (key, id, roster) => cached(`stars:${key}`, 12 * HOUR, () => queued(async () => {
+  const stats = await espn(`${PATH.nba}/teams/${id}/athletes/statistics`);
+  const list = starList(roster, stats);
+  if (!list.some((x) => x.worth)) throw new Error("no numbers");
+  // Honours are one call per player, so only for those who could be picked.
+  const could = [...new Set([
+    ...[...list].sort((a, b) => b.worth - a.worth).slice(0, 5), ...[...list].sort((a, b) => b.wage - a.wage).slice(0, 4),
+  ])];
+  const awards = new Map();
+  for (let i = 0; i < could.length; i += 3) {
+    await Promise.all(could.slice(i, i + 3).map(async ({ p }) =>
+      awards.set(String(p.id), await cached(`honours:${p.id}`, 7 * 24 * HOUR, async () => (await espn(`${BIO}/${p.id}/bio`)).awards || []) || [])));
+  }
+  return pickStars(could, awards, stats.season?.year || new Date().getFullYear());
+}));
+
+export const star = ({ p, s, won }, show) => ({
+  id: String(p.id),
+  name: p.displayName,
+  about: [(p.position?.displayName || "").replace("Center", "Centre"), p.age, p.experience?.years === 0 && "rookie"].filter(Boolean).join(", "),
+  tag: p.injuries?.[0]?.status || "",
+  // Finals MVP names the champions, near enough.
+  honours: won.filter((h) => show || h.name !== "Finals MVP").slice(0, 3).map((h) => h.text),
+  ...(show && { avg: s.gamesPlayed ? [s.avgPoints, s.avgRebounds, s.avgAssists].map((n) => (n || 0).toFixed(1)) : null }),
+});
+
+/* Where a team plays: the ground most of its home games are on. The one on
+   ESPN's own team page can be years out of date (Oracle Arena, for a team that
+   left it in 2019). */
+export function ground(schedule, id) {
+  const n = new Map();
+  for (const { competitions: [c] = [] } of schedule?.events || []) {
+    const home = c?.competitors?.find((x) => x.homeAway === "home");
+    const name = c?.venue?.fullName;
+    if (name && !c.neutralSite && String(home?.team?.id ?? home?.id) === String(id)) n.set(name, (n.get(name) || 0) + 1);
+  }
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+}
+
 /* Only a team in one of the tables has a page. That also means no address
    somebody makes up is ever passed on to ESPN. */
 export async function getTeam(sport, id, show) {
@@ -282,23 +364,24 @@ export async function getTeam(sport, id, show) {
   if (!places.length) return null;
   const [, , row] = places[0];
   const base = PATH[sport] || `soccer/${places[0][0].name === "Premier League" ? "eng.1" : "uefa.champions"}`;
-  // ESPN has no ground for football clubs, and as their coach it still
-  // names people who left long ago. Both are left out there.
   const more = await cached(`team:${key}`, 6 * HOUR, () => queued(async () => {
-    const [roster, info] = await Promise.all([
+    const [roster, venue] = await Promise.all([
       espn(`${base}/teams/${id}/roster`),
-      PATH[sport] ? espn(`${base}/teams/${id}`).catch(() => null) : null,
+      cached(`ground:${key}`, 7 * 24 * HOUR, async () => ground(await espn(`${base}/teams/${id}/schedule`), id)),
     ]);
     if (!roster.athletes?.length) throw new Error("empty squad");
-    return { roster, venue: info?.team?.franchise?.venue?.fullName || "" };
+    return { roster, venue };
   }));
+  // As a football club's coach ESPN still names people who left long ago.
   const coach = PATH[sport] && more?.roster.coach?.[0];
+  const stars = sport === "nba" && more ? await teamStars(key, id, more.roster) : null;
   return {
     id: key, name: row.name, logo: row.logo,
     venue: more?.venue || "",
     coach: coach ? `${coach.firstName} ${coach.lastName}` : "",
     hidden: !show,
     standing: show ? places.map(([, t, r]) => ({ place: `${nth(r.rank)} in the ${t.name}`, line: r.line })) : [],
+    stars: (stars || []).map((x) => star(x, show)),
     squad: squad(sport, more?.roster, show),
     // ESPN counts one competition at a time, not the whole season.
     counted: show && sport === "football" ? places[0][0].name : "",
