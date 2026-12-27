@@ -10,20 +10,26 @@
      Premier League 2025–29  Sky Sports has most live games, TNT Sports
                              the Saturday 12:30s, and Saturday 15:00
                              kickoffs aren't shown in the UK at all.
+                             TNT also has two whole midweek rounds, and
+                             nothing in the fixture list says which two.
+     FA Cup 2025–29          TNT Sports, again except Saturday 15:00.
+     League Cup to 2027      Sky Sports, with some games on ITV.
      Champions League        TNT Sports, one Tuesday game a week on
                              Prime Video.
      F1                      Sky Sports F1, every session.
      Golf                    Sky Sports Golf (PGA Tour, team events).
      NFL                     DAZN has every game; Sky Sports a selection.
 
-   A rule, not a listing: a specially picked or moved game can differ,
-   and some midweek Premier League rounds go to TNT.
+   A rule, not a listing: a specially picked or moved game can differ.
    ============================================================ */
 
 const LONDON = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London", weekday: "short",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+
+// Saturday 3pm kickoffs may not be broadcast in the UK.
+const NOT_SHOWN = "Not shown";
 
 // "Sat 15:00" in UK time, whatever the viewer's own timezone.
 export function ukSlot(ts) {
@@ -32,18 +38,21 @@ export function ukSlot(ts) {
 }
 
 export function ukTv(ev) {
-  const key = ev.sport === "football" ? ev.league : ev.sport;
+  const key = ev.sport === "football" ? ev.comp : ev.sport;
   switch (key) {
     case "pl": {
       const slot = ukSlot(ev.kickoff);
-      if (slot === "Sat 15:00") return "Not on UK TV (3pm blackout)";
+      if (slot === "Sat 15:00") return NOT_SHOWN;
       if (slot === "Sat 12:30") return "TNT Sports";
+      if (/^(Tue|Wed|Thu)/.test(slot)) return "Sky or TNT Sports";
       return "Sky Sports";
     }
-    case "cl": return "TNT Sports · Prime Video";
+    case "fa": return ukSlot(ev.kickoff) === "Sat 15:00" ? NOT_SHOWN : "TNT Sports";
+    case "lc": return "Sky Sports";
+    case "cl": return "TNT Sports, Prime";
     case "f1": return "Sky Sports F1";
     case "golf": return "Sky Sports Golf";
-    case "nfl": return "DAZN · Sky Sports (selected)";
+    case "nfl": return "DAZN";
     default: return null; // Besta deildin isn't shown in the UK
   }
 }

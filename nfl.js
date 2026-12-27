@@ -1,14 +1,12 @@
 import { espnTry } from "./espn.js";
 /* ============================================================
-   SPORTACLOCK — /api/nfl
+   SPORTACLOCK — the NFL schedule
    The whole NFL season via ESPN's public (undocumented) API.
    - Preseason, regular season and playoffs, fetched per season type
    - Cached in memory for 60 minutes
-   - Scores are STRIPPED here on the server, so nothing that
-     reaches the browser can ever spoil a result.
-   - If ESPN is down or changes, the route returns
-     { enabled: false } and the site falls back to the
-     built-in marquee schedule.
+   - No scores here: board.js adds them from nfl-is/data.js, and
+     leaves them out for anyone hiding scores.
+   - If ESPN is down, getNfl() serves the last good copy, or null.
 
    WHAT BROKE IN SEPTEMBER 2026
    This used one date-range query, `dates=20260801-20270215`. From
@@ -24,10 +22,6 @@ import { espnTry } from "./espn.js";
    for each calendar year a season type spans and keep only events
    whose season.year is ours. Checked against 2026: 272 regular-season
    games, as it should be. nfl-is/data.js does the same.
-
-   Wiring (Express, in server.js):
-     import nflRoute from "./nfl.js";
-     app.get("/api/nfl", nflRoute);
    ============================================================ */
 
 const SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard";
@@ -84,6 +78,7 @@ function mapEvent(ev) {
   return {
     id: ev.id,
     date: ev.date, // ISO 8601 UTC
+    tbc: comp.timeValid === false, // the day is known, the kickoff isn't
     // team display names + logos only — NO score fields are copied over
     home: homeC.team.displayName,
     away: awayC.team.displayName,
@@ -140,11 +135,11 @@ async function fetchSeason() {
   return { enabled: true, fetchedAt: new Date().toISOString(), events };
 }
 
-export default async function nflRoute(req, res) {
+export async function getNfl() {
   const now = Date.now();
-  if (cache.payload && now - cache.at < CACHE_MS) return res.json(cache.payload);
+  if (cache.payload && now - cache.at < CACHE_MS) return cache.payload;
   // A recent failure: answer from what we have instead of asking ESPN again.
-  if (now - failedAt < FAIL_BACKOFF) return res.json(cache.payload || { enabled: false });
+  if (now - failedAt < FAIL_BACKOFF) return cache.payload;
 
   try {
     // Visitors arriving together share one fetch.
@@ -152,12 +147,11 @@ export default async function nflRoute(req, res) {
     const payload = await pending;
     cache = { at: Date.now(), payload };
     failedAt = 0;
-    res.json(payload);
+    return payload;
   } catch (err) {
-    console.error("[/api/nfl]", err.message);
+    console.error("[nfl]", err.message);
     failedAt = Date.now();
-    // Serve stale cache if we have one — better than nothing
-    res.json(cache.payload || { enabled: false });
+    return cache.payload; // stale beats nothing
   } finally {
     pending = null;
   }

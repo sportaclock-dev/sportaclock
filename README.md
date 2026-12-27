@@ -2,91 +2,97 @@
 
 **Ready. Tick. Kick.** — [www.sportaclock.com](https://www.sportaclock.com)
 
-Every football kickoff, F1 session and NFL game counted down in your own
-timezone, plus a spoiler-free catch-up zone for the ones you slept through.
+One day at a time: results, what's on now and what's next, in your own
+timezone, with where to watch it in the UK and the US.
 
 ## What it covers
 
 | Sport | Competitions | Source |
 | --- | --- | --- |
-| ⚽ Football | Premier League, Champions League | football-data.org |
-| ⚽ Football | Besta deildin (Iceland) | TheSportsDB |
-| 🏎 Formula 1 | All 22 rounds, every session | Built-in 2026 FIA calendar |
-| ⛳ Golf | PGA Tour tee times, current tournament | ESPN (public endpoint) |
-| ⛳ Golf | World rankings | OWGR (undocumented endpoint) |
-| 🏈 NFL | Full 272-game season + playoffs | ESPN (public endpoint) |
+| Football | Premier League, Champions League | ESPN (public endpoint) |
+| Football | FA Cup, League Cup — games with a Premier League club | ESPN |
+| Football | Besta deildin (Iceland) | TheSportsDB |
+| NFL | The whole season and the playoffs | ESPN |
+| Formula 1 | Every session, calendar and top three | ESPN |
+| Golf | PGA Tour rounds and tee times | ESPN, ranking from OWGR |
 
-## The spoiler shield
+## Scores are a choice
 
-This is the core design constraint: **scores are stripped on the server, not in
-the browser.** `footballHandler`, `tsdbEventToMatch` and `mapEvent` copy only
-kickoff time, team names, crests, venue and status into the response. No score
-field is ever forwarded, so no frontend bug — and no one poking at the network
-tab — can spoil a result.
+Until December 2026 this site never sent a score: they were stripped on the
+server for everyone. The owner changed that. Scores now show, and **Hide
+scores** brings the old behaviour back for whoever wants it.
 
-The catch-up tab shows only *which* events have finished, with links straight to
-a replay. YouTube highlight links are behind an opt-in checkbox, because
-thumbnails and video titles give results away.
+What didn't change is where it happens. With the switch on, the browser asks
+with `?scores=0` and `withScores()` in `board.js` removes everything that gives
+a result away: score, scorers, shoot-out, podium and the weekend tee times in
+golf, which go out in order of score. The table isn't asked for at all. A
+hidden score was never sent, so no bug in the page can show it. One game is
+opened with `/api/score/:id`.
+
+A new field that tells a result must be added to `withScores()` and its test.
 
 ## How it's put together
 
 ```
-index.html        page shell, meta tags, fonts
-src/main.jsx      React entry point
-src/App.jsx       the entire UI, plus schedules for F1 and the NFL fallback
-server.js         Express: static hosting + football API proxies and caching
-nfl.js            Express handler for /api/nfl (ESPN, whole season in one call)
+index.html          page shell, meta tags, fonts
+src/App.jsx         the page
+src/schedule.js     which day a game is on, what is yours, what is on a break
+src/tv.js           UK channels, from the broadcasting deals
+src/styles.css      all styling; every colour is a token, light and dark
+server.js           Express: routes and static hosting
+board.js            every sport as one list, live scores, the table
+iceland.js          Besta deildin
+nfl.js  golf.js     the NFL schedule and the golf rounds
+espn.js             the one door to ESPN, with a shared circuit breaker
+nfl-is/             NFL á íslensku, at /nfl
 ```
-
-### API routes
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/football/PL` | Premier League fixtures (15 min cache) |
-| `GET /api/football/CL` | Champions League fixtures (15 min cache) |
-| `GET /api/football/IS` | Besta deildin fixtures (30 min background rebuild) |
-| `GET /api/golf` | Current PGA tournament + tee sheet (10 min cache) |
-| `GET /api/nfl` | Full NFL season (60 min cache) |
+| `GET /api/board` | the whole season, every sport |
+| `GET /api/live` | games within twelve hours of now; the page asks every 30 s while one is on |
+| `GET /api/score/:id` | one game with its result |
+| `GET /api/table` | the Premier League table |
 
-Every route answers `{ enabled: false, reason }` rather than an error status when
-a feed is unavailable, and serves stale cache in preference to nothing. The
-frontend degrades to an empty-state message or a built-in fallback schedule.
+The first two take `?scores=0`.
+
+### Days
+
+A game at 01:20 is listed under the evening before, marked with its real
+weekday: that is the night you stay up for it. The day turns at six in the
+morning (`dayOf()`). Games with no kickoff time yet are stored by ESPN as
+midnight US Eastern and stay on their American date.
+
+A sport with nothing on for ten days leaves the filters by itself and moves to
+**Back soon**, with the date it returns.
+
+### Football from ESPN
+
+- `scoreboard?dates=2026&limit=1000` answers with a whole **calendar** year, so
+  a season takes two calls and is filtered on `season.year`.
+- A date **range** (`dates=20261219-20270104`) answers 400. The same thing broke
+  the NFL tab in September 2026.
+- A single day (`dates=20261227`) is what the live scores use. The day is the US
+  Eastern one.
+- Shoot-out kicks are listed among the goals, flagged `shootout`. On an own goal
+  `team` is the side it counts for.
+- A match that hasn't started has the score 0–0.
+
+The season is fetched hourly and a day being played every 25 seconds. An
+expired answer is served while its replacement is fetched, and everything is
+fetched once at boot, so nobody waits for it.
+
+### Channels
+
+ESPN lists US channels per game. Some are announced late, and then the page
+says so. No free feed has UK channels per game, so `src/tv.js` follows the
+deals. It is a rule, not a listing: two midweek Premier League rounds are on
+TNT and nothing in the fixture list says which.
 
 ### Notes on golf
 
-Golf works differently from the other sports: the unit is **one player's tee
-time on one day**, not one fixture. That drops straight onto the same
-departure board, so a tee sheet reuses all the existing countdown, grouping
-and night-owl machinery.
-
-The tab has two levels. The overview leads with the current tournament, then
-one tappable row per round, then **Later this season** — the next tournaments
-with their dates, venue and a countdown to the first round. Those rows aren't
-tappable, because there is nothing to open until ESPN publishes the field.
-
-The overview lists one tappable row per round —
-day, tee window, field size, and a countdown to the first group. A round
-already begun reads *in progress · since 11:00* instead of counting down;
-the earliest round still to start is flagged *next up*. Tapping a round opens
-its tee sheet, keeping the tournament name and course pinned above it. The
-weekend shield sits at the overview level because it decides which rounds
-exist at all.
-
-#### Golf competes as a round, not as 147 golfers
-
-`landingCandidates()` is what each sport puts forward when the site picks where
-to open. Golf offers **the first tee time of each round**, not every player's.
-Without that, a round under way would keep winning all afternoon: a watchlist
-golfer teeing off at 17:13 would outrank a football match at 19:00, because
-some tee time is always a few minutes away. Collapsing to round starts means
-that once the first group is out, golf's next offer is tomorrow's first tee —
-so the football wins, which is what you'd want.
-
-Golf only enters the running if someone on your watchlist is in the field, and
-weekend rounds sit out, since opening on a round the shield is hiding would be
-strange.
-
-What ESPN actually provides, confirmed by probing the live feed:
+One row per round, with the tee times of the players in `GOLF_PINNED` and the
+world top ten under it. What ESPN actually provides, confirmed by probing the live feed:
 
 - `/pga/scoreboard` alone returns **one tournament**. Adding `?dates=YYYY`
   returns the whole season — 48 events — which is where the schedule comes
@@ -159,35 +165,6 @@ Dubai · United Arab Emirates · Asia
 If ESPN gives no address, the course name shows alone and no location is
 invented.
 
-#### Between tournaments
-
-For a few days after one tournament ends and before the next field is
-published, `/api/golf` returns a tournament, a venue and the full schedule but
-**zero tee times**. The client must not treat that as "no golf" — an earlier
-version gated on `data.teeTimes?.length` and blanked the entire tab, schedule
-included, until the next field appeared. It now gates on `enabled` alone and
-shows the next tournament with a countdown, plus the rest of the season.
-
-In that state the header must also not say *"Neither McIlroy nor Scheffler is
-in this field"* — nobody is in the field yet, because there isn't one. It says
-the field is announced nearer the week instead. `.test/gap.mjs` covers this.
-
-#### The weekend is a spoiler
-
-Rounds 1 and 2 tee times are drawn at random and give nothing away. Rounds 3
-and 4 are **ordered by score** — a late Sunday tee time tells you someone is in
-contention. On a spoiler-free site that matters, so the weekend sits behind an
-opt-in checkbox, the same pattern as the YouTube highlight links. Before the cut
-the toggle is replaced by a note explaining the tee times aren't drawn yet.
-
-#### Whitelisting, not blacklisting
-
-Golf payloads are the most score-dense on the site: every competitor carries
-strokes, position, earnings and per-round totals, and `teeTime` sits in the same
-object as the round score. So `golf.js` **whitelists** the three fields it
-forwards — `period`, `teeTime`, `startHole` — rather than deleting the bad ones.
-Any field ESPN adds later is dropped by default instead of leaking.
-
 ### Two failures worth remembering
 
 **A throttled request is not an empty result.** The round sweep caught errors
@@ -215,99 +192,28 @@ blocks per round and the single-event lookup endpoint isn't capped, so
 at a time, throttled to stay inside the rate limit. It runs as a background
 refresh so visitors never wait on it.
 
-### Countdown granularity
-
-Only the hero counts seconds. Every row runs to the minute on the 30-second
-clock, so there is exactly **one** subscriber to the 1-second clock on the whole
-page no matter how long the list is. A 294-row tee sheet costs the same as an
-empty one.
-
-### Performance
-
-One `setInterval` per cadence for the whole page, shared through
-`useSyncExternalStore`. The hero is the only component on the 1-second clock;
-every row rides the 30-second one. The event list re-buckets on a timer
-scheduled for the next real kickoff or finish, not once a second — so a
-272-game NFL page isn't redrawing itself continuously.
-
 ## Running it
 
 ```bash
 npm install
-npm run dev     # Vite dev server, proxies /api to localhost:3000
-node server.js  # the API + static host, in a second terminal
-```
-
-Production build:
-
-```bash
+npm test
 npm run build   # → dist/
-npm start       # Express serves dist/ and the API on $PORT
+npm start       # Express serves dist/ and the API on $PORT, 3000 by default
+npm run dev     # Vite, proxying /api to localhost:3000 (run npm start beside it)
 ```
 
-### Environment
+No keys are needed for the main page. `FOOTBALL_DATA_TOKEN` was used until
+December 2026 and can be removed. The /nfl section reads `GITHUB_TOKEN` and
+`UPSTASH_REDIS_REST_URL` / `_TOKEN`, and works without them.
 
-| Variable | Needed for |
-| --- | --- |
-| `FOOTBALL_DATA_TOKEN` | Premier League and Champions League fixtures |
-| `PORT` | Set automatically by Railway; defaults to 3000 |
-
-Without a token the football routes return `{ enabled: false }` and those two
-leagues show an empty state. Iceland, F1 and NFL need no credentials.
-
-Deployed on Railway via `railway.json` (Nixpacks, `npm start`).
+Hosted on Railway via `railway.json` (Nixpacks, `npm start`).
 
 ## Owner's preferences
 
-Two things are set deliberately rather than generically, at the top of
-`src/App.jsx`:
+`MINE` in `src/schedule.js` holds the teams that lead the page: Liverpool and
+the Philadelphia Eagles, by the ids `board.js` sends. They get the countdown,
+the red dot and the "Your teams" list. `GOLF_PINNED` in `board.js` does the same
+for golfers.
 
-```js
-const THEME = "sline";                 // "sline" | "classic"
-const PINNED_TEAM = { pl: "Liverpool", cl: "Liverpool", nfl: "Eagles" };
-```
-
-`PINNED_TEAM` holds a club at the front of the crest filter bar and marks it
-with the accent colour; everyone else sorts alphabetically. Matching is by
-substring, so `"Liverpool"` catches `"Liverpool FC"` and `"Eagles"` catches
-`"Philadelphia Eagles"`.
-
-For golf, `GOLF_PINNED` and `GOLF_TOP10` do the same job:
-
-```js
-const GOLF_PINNED = ["Rory McIlroy", "Scottie Scheffler"];
-const GOLF_TOP10  = ["Scottie Scheffler", "Rory McIlroy", ...];
-```
-
-Your two get the accent rail on their rows; a tee sheet stays chronological
-rather than being reordered, since that's the whole point of a departure board.
-Name matching strips accents, so `"Ludvig Aberg"` still finds `"Ludvig Åberg"`.
-`GOLF_TOP_N` sets how deep to follow — the world top 10 by default. That list
-now comes **live from OWGR**; `GOLF_TOP10_FALLBACK` is only used when the
-ranking can't be fetched, and the UI says so when it falls back. Ranked players
-carry a `#3` badge on their row.
-
-Name matching is one shared rule, `samePlayer()`, because the three sources
-disagree: your pinned list says `"McIlroy"`, OWGR says `"Cameron Young"`, ESPN
-says `"Cam Young"`. It tries exact, then substring either way, then surname plus
-first initial. The last of those is what makes Cam and Cameron the same person;
-it could in principle confuse two players sharing a surname and first initial,
-which is an accepted trade.
-
-`THEME` picks the palette. Both are defined as full sets of the same 15 colour
-roles, so switching is one word:
-
-- **`sline`** — graphite and aluminium with a single red mark, after the way
-  Audi badges an S line. Kickoff times read aluminium, countdowns read white,
-  red appears only in small doses: the badge rule, active-tab underlines,
-  countdown separators, and the rail on night-owl rows.
-- **`classic`** — the original navy, green and amber.
-
-Competition order in the football tab follows the `LEAGUES` object's key order.
-
-## Timezones
-
-Every stored time is UTC. Conversion happens in the browser via
-`Intl.DateTimeFormat`, so the site shows a visitor's own clock without asking
-where they are. Events falling between 23:00 and 07:00 local time get a
-🌙 night-owl marker — the whole reason the catch-up tab exists.
+Channels are UK and US, not Icelandic: those are the subscriptions the owner
+has. No calendar export and no notifications, both turned down.

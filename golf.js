@@ -1,6 +1,6 @@
 import { espnTry } from "./espn.js";
 /* ============================================================
-   SPORTACLOCK — /api/golf
+   SPORTACLOCK — golf
    PGA Tour tee times via ESPN's public (undocumented) API.
 
    Shape confirmed by probing the live feed:
@@ -26,10 +26,6 @@ import { espnTry } from "./espn.js";
    it forwards instead of trying to delete the bad ones. Any
    field ESPN adds in future is dropped by default rather than
    leaking. Nothing here copies a score.
-
-   Wiring (Express, in server.js):
-     import golfRoute from "./golf.js";
-     app.get("/api/golf", golfRoute);
    ============================================================ */
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/golf";
@@ -469,7 +465,7 @@ async function fetchSchedule() {
 
   const data = { list: enriched, activeId: active.id };
   schedCache = { at: Date.now(), data };
-  console.log(`[/api/golf] calendar: ${enriched.length} tournaments, active = ${active.name}`);
+  console.log(`[golf] calendar: ${enriched.length} tournaments, active = ${active.name}`);
   return data;
 }
 
@@ -481,10 +477,14 @@ async function fetchDetail(id) {
   return r.json();
 }
 
-export default async function golfRoute(req, res) {
+const FAIL_BACKOFF = 5 * 60 * 1000; // board.js asks often; a refusal must rest
+let failedAt = 0;
+
+export async function getGolf() {
+  if (Date.now() - failedAt < FAIL_BACKOFF) return cache.payload;
   try {
     if (cache.payload && Date.now() - cache.at < CACHE_MS) {
-      return res.json(cache.payload);
+      return cache.payload;
     }
 
     const { list, activeId } = await fetchSchedule();
@@ -492,7 +492,7 @@ export default async function golfRoute(req, res) {
 
     // The only per-cycle ESPN call. Everything else came from the 3h cache.
     const lb = await fetchDetail(active.id).catch((e) => {
-      console.error("[/api/golf] leaderboard unavailable:", e.message);
+      console.error("[golf] leaderboard unavailable:", e.message);
       return null;
     });
     const detail = (lb && lb.events && lb.events[0]) || lb || {};
@@ -527,7 +527,7 @@ export default async function golfRoute(req, res) {
     try {
       ranks = await fetchRankings();
     } catch (e) {
-      console.error("[/api/golf] rankings unavailable:", e.message);
+      console.error("[golf] rankings unavailable:", e.message);
       if (rankCache.payload) ranks = rankCache.payload;
     }
 
@@ -574,10 +574,10 @@ export default async function golfRoute(req, res) {
     };
 
     cache = { at: Date.now(), payload };
-    res.json(payload);
+    return payload;
   } catch (err) {
-    console.error("[/api/golf]", err.message);
-    if (cache.payload) return res.json(cache.payload); // stale beats nothing
-    res.json({ enabled: false, reason: err.message });
+    console.error("[golf]", err.message);
+    failedAt = Date.now();
+    return cache.payload; // stale beats nothing
   }
 }

@@ -1,0 +1,110 @@
+/* ============================================================
+   What goes on which day, and what counts as yours.
+   Plain functions, so the tests need no browser.
+   ============================================================ */
+export const HOUR = 3600000;
+export const DAY = 24 * HOUR;
+
+/* The owner's teams, by the ids board.js sends. */
+export const MINE = {
+  teams: ["364", "nfl-eagles"], // Liverpool, Philadelphia Eagles
+  f1: ["Race", "Qualifying", "Sprint", "Sprint qualifying"],
+};
+
+export const COMPS = [
+  ["pl", "Premier League"], ["cl", "Champions League"], ["fa", "FA Cup"], ["lc", "League Cup"],
+  ["is", "Besta deildin"], ["nfl", "NFL"], ["f1", "Formula 1"], ["golf", "Golf"],
+];
+export const COMP_NAME = Object.fromEntries(COMPS);
+export const SPORTS = { football: "Football", nfl: "NFL", f1: "Formula 1", golf: "Golf" };
+
+const pad = (n) => String(n).padStart(2, "0");
+export const localKey = (ts) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/* A game at 01:20 belongs to the evening before: that is the night you
+   stay up for it. So the day turns over at six in the morning.
+   A game with no kickoff time yet is stored as midnight US Eastern; only
+   its date means anything, and that is the American one. */
+const NIGHT = 6 * HOUR;
+export const dayOf = (g) => {
+  const t = Date.parse(g.start);
+  return g.tbc ? new Date(t - 5 * HOUR).toISOString().slice(0, 10) : localKey(t - NIGHT);
+};
+export const today = (now) => localKey(now - NIGHT);
+
+// Noon, so adding days can't land on the wrong side of a clock change.
+const noon = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+export const addDays = (key, n) => { const d = noon(key); d.setDate(d.getDate() + n); return localKey(d); };
+export const daysBetween = (a, b) => Math.round((noon(b) - noon(a)) / DAY);
+
+const fmt = (key, opts) => noon(key).toLocaleDateString("en-GB", opts);
+export const dayName = (key, base) => {
+  const n = daysBetween(base, key);
+  return n === 0 ? "Today" : n === -1 ? "Yesterday" : n === 1 ? "Tomorrow" : fmt(key, { weekday: "short" });
+};
+export const dayNumber = (key) => noon(key).getDate();
+export const longDay = (key) => fmt(key, { weekday: "long", day: "numeric", month: "long" });
+export const shortDate = (key) => fmt(key, { weekday: "short", day: "numeric", month: "short" });
+
+export const timeOf = (g) => (g.tbc ? "TBC"
+  : new Date(g.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
+// "Mon" beside a 01:20 kickoff listed under Sunday, otherwise nothing.
+export const nightOf = (g) => {
+  if (g.tbc) return "";
+  const key = localKey(Date.parse(g.start));
+  return key === dayOf(g) ? "" : fmt(key, { weekday: "short" });
+};
+
+export const isMyTeam = (team) => Boolean(team) && MINE.teams.includes(team.id);
+export const isMine = (g) =>
+  isMyTeam(g.home) || isMyTeam(g.away)
+  || (g.sport === "f1" && MINE.f1.includes(g.round))
+  || (g.sport === "golf" && (g.tees || []).some((t) => t.mine));
+
+export const nameOf = (g) => (g.home && g.away ? `${g.home.name} v ${g.away.name}` : g.title);
+const ahead = (g, now) => g.state === "pre" && Date.parse(g.start) > now;
+
+/* The countdown at the top: your game if one is on, else your next one,
+   else the next of anyone's. A game without a kickoff time can't be
+   counted down to. */
+export function headline(games, now) {
+  return games.find((g) => g.state === "live" && isMine(g))
+    || games.find((g) => ahead(g, now) && !g.tbc && isMine(g))
+    || games.find((g) => ahead(g, now) && !g.tbc) || null;
+}
+
+export const myNext = (games, now, not, count = 6) =>
+  games.filter((g) => ahead(g, now) && isMine(g) && g.id !== not?.id).slice(0, count);
+
+/* A sport with nothing on for ten days leaves the filters and waits under
+   "Back soon", if we know when it returns. */
+export function sportsInSeason(games, now) {
+  return Object.keys(SPORTS).filter((s) => games.some((g) => {
+    const t = Date.parse(g.start);
+    return g.sport === s && g.state !== "off" && t > now - 3 * DAY && t < now + 10 * DAY;
+  }));
+}
+export function backSoon(games, soon, now) {
+  const on = sportsInSeason(games, now);
+  return Object.keys(SPORTS).filter((s) => !on.includes(s)).flatMap((s) => {
+    const next = [...games.filter((g) => g.sport === s && ahead(g, now)),
+      ...soon.filter((x) => x.sport === s && Date.parse(x.start) > now)]
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0];
+    if (!next) return [];
+    const key = localKey(Date.parse(next.start));
+    return [{ sport: s, title: nameOf(next), key, inDays: daysBetween(localKey(now), key) }];
+  });
+}
+
+export const near = (g, now) => {
+  const t = Date.parse(g.start);
+  return g.state === "live" || (g.state === "pre" && now > t - 5 * 60000 && now < t + 4 * HOUR);
+};
+
+export function countdown(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return { days: Math.floor(s / 86400), hours: Math.floor(s / 3600) % 24, min: Math.floor(s / 60) % 60, sec: s % 60 };
+}
