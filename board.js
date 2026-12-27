@@ -2,6 +2,7 @@ import { espnTry } from "./espn.js";
 import { getNfl } from "./nfl.js";
 import { getGolf } from "./golf.js";
 import { icelandGames } from "./iceland.js";
+import { dartsGames } from "./darts.js";
 import { getGames as getNflScores } from "./nfl-is/data.js";
 /* ============================================================
    board.js — every sport as one list of games.
@@ -201,8 +202,7 @@ async function footballSeasonGames() {
 /* The hourly season with today's fresh copies laid over it. A day is only
    asked for while one of its games may be on, and a game that has already
    been seen to finish today doesn't keep the polling alive. */
-async function footballGames() {
-  const season = await footballSeasonGames();
+async function withToday(season, load) {
   const now = Date.now();
   const fresh = new Map();
   const days = new Map();
@@ -212,9 +212,121 @@ async function footballGames() {
   for (const [comp, day] of days.values()) {
     const seen = store.get(`${comp}:${day}`)?.value;
     const on = !seen || seen.some((g) => mayBeLive(g, now) && g.state !== "post");
-    for (const g of await footballPart(comp, day, on ? 25 * 1000 : 10 * MIN, { fresh: on }) || []) fresh.set(g.id, g);
+    for (const g of await load(comp, day, on ? 25 * 1000 : 10 * MIN, { fresh: on }) || []) fresh.set(g.id, g);
   }
   return season.map((g) => fresh.get(g.id) || g);
+}
+const footballGames = async () => withToday(await footballSeasonGames(), footballPart);
+
+/* ---------- NBA ----------
+   A season is about 1,300 games, so it is read a month at a time
+   (`dates=202701`; ranges answer 400 here too) and only the weeks the
+   page can show are kept. Local US stations mean nothing to a viewer
+   abroad: a game is either on national TV or on League Pass. */
+const DAY = 24 * HOUR;
+export function nbaGame(ev) {
+  const c = ev?.competitions?.[0];
+  const side = (ha) => c?.competitors?.find((x) => x.homeAway === ha);
+  const h = side("home"), a = side("away");
+  if (!h?.team || !a?.team) return null;
+  const type = c.status?.type || {};
+  const state = stateOf(type);
+  const played = state === "live" || state === "post";
+  const team = (x) => ({ id: `nba-${x.team.id}`, name: x.team.shortDisplayName || x.team.displayName, logo: x.team.logo || null });
+  const national = (c.broadcasts || []).filter((b) => b.market === "national").flatMap((b) => b.names || []);
+  const abroad = c.notes?.map((n) => n.headline).find((n) => /^NBA (Paris|Manchester|London|Berlin) Game/.test(n || ""));
+  return {
+    id: `b${ev.id}`,
+    sport: "nba",
+    comp: "nba",
+    start: c.date || ev.date,
+    tbc: c.timeValid === false,
+    state,
+    clock: state !== "live" ? "" : type.name === "STATUS_HALFTIME" ? "HT" : type.shortDetail || "",
+    home: team(h),
+    away: team(a),
+    round: abroad || "",
+    // The page leads with these and folds the rest of a long night away.
+    featured: national.length > 0 || Boolean(abroad),
+    uk: abroad ? "Prime Video" : null,
+    tv: national.length ? usTv(national) : ["League Pass"],
+    score: played ? { h: num(h.score), a: num(a.score), pens: null } : null,
+    goals: [],
+  };
+}
+
+const nbaPart = (_, dates, ttl, opts) => cached(`nba:${dates}`, ttl, async () =>
+  ((await espn(`basketball/nba/scoreboard?dates=${dates}&limit=1000`)).events || []).map(nbaGame).filter(Boolean), opts);
+
+async function nbaGames() {
+  const now = Date.now();
+  const from = now - 16 * DAY, to = now + 30 * DAY;
+  const months = [...new Set([from, now, to].map((t) => espnDay(t).slice(0, 6)))];
+  const lists = [];
+  for (const m of months) lists.push(await nbaPart("nba", m, HOUR));
+  // An empty month is summer. No answer at all is a failure.
+  if (lists.every((l) => !l)) throw new Error("no data");
+  const season = lists.flatMap((l) => l || []).filter((g) => {
+    const t = Date.parse(g.start);
+    return t > from && t < to;
+  });
+  return withToday(season, nbaPart);
+}
+
+/* ---------- UFC ----------
+   One row per event. ESPN dates an event by its first prelim; the bout
+   dates are the start of each part of the card, and the last part is the
+   one people mean by "the fight is at two". */
+export function ufcEvent(ev) {
+  const bouts = (ev.competitions || []).filter((c) => stateOf(c.status?.type) !== "off");
+  if (!bouts.length) return null;
+  const times = bouts.map((c) => Date.parse(c.date || ev.date));
+  const first = Math.min(...times), main = Math.max(...times);
+  const states = bouts.map((c) => stateOf(c.status?.type));
+  const off = stateOf(ev.status?.type) === "off";
+  const state = off ? "off" : states.every((s) => s === "post") ? "post"
+    : states.every((s) => s === "pre") ? "pre" : "live";
+  const card = bouts.filter((c, i) => times[i] === main).reverse();
+  return {
+    id: `u${ev.id}`,
+    sport: "ufc",
+    comp: "ufc",
+    start: new Date(main).toISOString(),
+    from: new Date(first).toISOString(),
+    tbc: false,
+    state,
+    clock: "",
+    title: ev.name || "UFC",
+    round: "Main card",
+    venue: bouts.at(-1).venue?.fullName || ev.venue?.fullName || "",
+    tv: usTv(broadcastNames(bouts.at(-1))),
+    score: null,
+    goals: [],
+    // Main event first. A draw or a no contest has no winner.
+    fights: card.filter((c) => stateOf(c.status?.type) === "post").map((c) => {
+      const name = (x) => x?.athlete?.displayName || "TBA";
+      const won = c.competitors?.find((x) => x.winner);
+      const other = c.competitors?.find((x) => x !== won);
+      return won ? { won: name(won), lost: name(other) }
+        : { drawn: (c.competitors || []).map(name) };
+    }),
+  };
+}
+
+async function ufcGames() {
+  const y = new Date().getUTCFullYear();
+  const now = Date.now();
+  const year = (yr) => {
+    const have = store.get(`ufc:${yr}`)?.value || [];
+    const busy = have.some((g) => g.state !== "post" && g.state !== "off"
+      && now > Date.parse(g.from) - LIVE_BEFORE && now < Date.parse(g.start) + 5 * HOUR);
+    return cached(`ufc:${yr}`, busy ? MIN : 3 * HOUR, async () =>
+      ((await espn(`mma/ufc/scoreboard?dates=${yr}&limit=1000`)).events || []).map(ufcEvent).filter(Boolean),
+    { fresh: busy });
+  };
+  const lists = [await year(y), new Date().getUTCMonth() >= 9 ? await year(y + 1) : []];
+  if (!lists[0]) throw new Error("no data");
+  return lists.flatMap((l) => l || []);
 }
 
 /* ---------- NFL ----------
@@ -390,13 +502,15 @@ async function part(name, load, failed) {
 let building = null;
 async function build() {
   const failed = [];
-  const [football, nfl, f1, golf] = await Promise.all([
+  const [football, nfl, f1, golf, nba, ufc] = await Promise.all([
     part("football", footballGames, failed),
     part("nfl", nflGames, failed),
     part("f1", f1Games, failed),
     part("golf", () => cached("golf", 5 * MIN, orThrow(getGolf)), failed),
+    part("nba", nbaGames, failed),
+    part("ufc", ufcGames, failed),
   ]);
-  const games = [...football, ...icelandGames(), ...nfl, ...f1, ...golfRounds(golf)]
+  const games = [...football, ...icelandGames(), ...nfl, ...f1, ...golfRounds(golf), ...nba, ...ufc, ...dartsGames()]
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   // Each source swallows its own errors, so "empty" is how a failure looks.
   for (const [name, list] of Object.entries({ football, nfl, f1 })) {
@@ -418,8 +532,9 @@ const getBoard = () => {
    field that does so must be added to it, and to its test. */
 export function withScores(g, show) {
   if (show) return g;
-  const { score, goals, podium, tees, ...rest } = g;
-  return { ...rest, hidden: g.state === "live" || g.state === "post", ...(tees && !g.teesTell ? { tees } : {}) };
+  const { score, goals, podium, fights, tees, ...rest } = g;
+  // Darts never has a result to hide.
+  return { ...rest, hidden: g.sport !== "darts" && (g.state === "live" || g.state === "post"), ...(tees && !g.teesTell ? { tees } : {}) };
 }
 
 const wantsScores = (req) => req.query.scores !== "0";

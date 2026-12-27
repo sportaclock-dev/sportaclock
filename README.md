@@ -13,6 +13,9 @@ timezone, with where to watch it in the UK and the US.
 | Football | FA Cup, League Cup — games with a Premier League club | ESPN |
 | Football | Besta deildin (Iceland) | TheSportsDB |
 | NFL | The whole season and the playoffs | ESPN |
+| NBA | Every game for the coming weeks | ESPN |
+| UFC | Every event, with the main card's results | ESPN |
+| Darts | The big PDC tournaments, no results | Typed in, `darts.js` |
 | Formula 1 | Every session, calendar and top three | ESPN |
 | Golf | PGA Tour rounds and tee times | ESPN, ranking from OWGR |
 
@@ -42,6 +45,7 @@ src/styles.css      all styling; every colour is a token, light and dark
 server.js           Express: routes and static hosting
 board.js            every sport as one list, live scores, the table
 iceland.js          Besta deildin
+darts.js            the PDC calendar, updated by hand
 nfl.js  golf.js     the NFL schedule and the golf rounds
 espn.js             the one door to ESPN, with a shared circuit breaker
 nfl-is/             NFL á íslensku, at /nfl
@@ -81,6 +85,15 @@ A sport with nothing on for ten days leaves the filters by itself and moves to
 The season is fetched hourly and a day being played every 25 seconds. An
 expired answer is served while its replacement is fetched, and everything is
 fetched once at boot, so nobody waits for it.
+
+### NBA, UFC and darts
+
+- **NBA** is read a month at a time. A night with more than four games shows the
+  ones on US national TV and folds the rest (`fold()`); the NBA filter shows all.
+- **UFC** is one row per event at the time the main card starts. ESPN's own event
+  date is the first prelim.
+- **Darts** has no free feed, so `darts.js` is typed in from the PDC's calendar
+  and needs a visit a few times a year: start times, and the next season.
 
 ### Channels
 

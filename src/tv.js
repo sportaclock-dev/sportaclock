@@ -19,6 +19,13 @@
      F1                      Sky Sports F1, every session.
      Golf                    Sky Sports Golf (PGA Tour, team events).
      NFL                     DAZN has every game; Sky Sports a selection.
+     NBA                     League Pass has every game. Sky Sports and
+                             Prime Video each show a selection, and nothing
+                             we can read says which. The games played in
+                             Europe are on Prime (set in board.js).
+     UFC                     TNT Sports through 2027; some numbered cards
+                             have been pay-per-view.
+     Darts                   per tournament, in darts.js.
 
    A rule, not a listing: a specially picked or moved game can differ.
    ============================================================ */
@@ -38,6 +45,7 @@ export function ukSlot(ts) {
 }
 
 export function ukTv(ev) {
+  if (ev.uk) return ev.uk;
   const key = ev.sport === "football" ? ev.comp : ev.sport;
   switch (key) {
     case "pl": {
@@ -53,6 +61,8 @@ export function ukTv(ev) {
     case "f1": return "Sky Sports F1";
     case "golf": return "Sky Sports Golf";
     case "nfl": return "DAZN";
+    case "nba": return "League Pass";
+    case "ufc": return "TNT Sports";
     default: return null; // Besta deildin isn't shown in the UK
   }
 }

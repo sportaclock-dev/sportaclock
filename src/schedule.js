@@ -13,10 +13,10 @@ export const MINE = {
 
 export const COMPS = [
   ["pl", "Premier League"], ["cl", "Champions League"], ["fa", "FA Cup"], ["lc", "League Cup"],
-  ["is", "Besta deildin"], ["nfl", "NFL"], ["f1", "Formula 1"], ["golf", "Golf"],
+  ["is", "Besta deildin"], ["nfl", "NFL"], ["nba", "NBA"], ["ufc", "UFC"], ["darts", "Darts"], ["f1", "Formula 1"], ["golf", "Golf"],
 ];
 export const COMP_NAME = Object.fromEntries(COMPS);
-export const SPORTS = { football: "Football", nfl: "NFL", f1: "Formula 1", golf: "Golf" };
+export const SPORTS = { football: "Football", nfl: "NFL", nba: "NBA", ufc: "UFC", darts: "Darts", f1: "Formula 1", golf: "Golf" };
 
 const pad = (n) => String(n).padStart(2, "0");
 export const localKey = (ts) => {
@@ -58,6 +58,14 @@ export const nightOf = (g) => {
   return key === dayOf(g) ? "" : fmt(key, { weekday: "short" });
 };
 
+/* Fifteen NBA games in a night would bury everything else, so a long night
+   leads with the ones on national TV (and yours) and folds the rest. */
+const FOLD_OVER = 4;
+export function fold(list) {
+  if (list.length <= FOLD_OVER || list[0].comp !== "nba") return list;
+  return list.filter((g) => g.featured || isMine(g));
+}
+
 export const isMyTeam = (team) => Boolean(team) && MINE.teams.includes(team.id);
 export const isMine = (g) =>
   isMyTeam(g.home) || isMyTeam(g.away)
@@ -96,7 +104,7 @@ export function backSoon(games, soon, now) {
     if (!next) return [];
     const key = localKey(Date.parse(next.start));
     return [{ sport: s, title: nameOf(next), key, inDays: daysBetween(localKey(now), key) }];
-  });
+  }).sort((a, b) => a.inDays - b.inDays);
 }
 
 export const near = (g, now) => {

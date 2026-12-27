@@ -2,7 +2,7 @@ process.env.TZ = "Atlantic/Reykjavik";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addDays, backSoon, countdown, dayName, dayOf, daysBetween, headline, myNext, nightOf, sportsInSeason, today,
+  addDays, backSoon, countdown, dayName, dayOf, daysBetween, fold, headline, myNext, nightOf, sportsInSeason, today,
 } from "../src/schedule.js";
 
 const NOW = Date.parse("2026-12-27T14:38:00Z");
@@ -47,10 +47,17 @@ test("a sport on a break leaves the filters and waits under Back soon", () => {
   assert.deepEqual(sportsInSeason(games, NOW), ["football"]);
   const soon = [{ sport: "golf", title: "The American Express", start: "2027-01-21T05:00Z" }];
   assert.deepEqual(backSoon(games, soon, NOW).map((s) => [s.sport, s.title, s.inDays]),
-    [["f1", "Bahrain Grand Prix", 75], ["golf", "The American Express", 25]]);
+    [["golf", "The American Express", 25], ["f1", "Bahrain Grand Prix", 75]]);
 });
 
 test("the countdown never goes below zero", () => {
   assert.deepEqual(countdown(-5), { days: 0, hours: 0, min: 0, sec: 0 });
   assert.deepEqual(countdown(90061000), { days: 1, hours: 1, min: 1, sec: 1 });
+});
+
+test("a long NBA night leads with national TV, a short one shows it all", () => {
+  const night = (n) => Array.from({ length: n }, (_, i) => g(String(i), "2026-12-28T00:00:00Z", { comp: "nba", featured: i === 2 }));
+  assert.deepEqual(fold(night(9)).map((x) => x.id), ["2"]);
+  assert.equal(fold(night(4)).length, 4);
+  assert.equal(fold(Array.from({ length: 9 }, (_, i) => g(String(i), "2026-12-28T00:00:00Z"))).length, 9);
 });

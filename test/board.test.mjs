@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  espnDay, f1Sessions, footballGame, footballSeason, golfRounds, gpName, nflGame, usTv, withScores,
+  espnDay, f1Sessions, footballGame, footballSeason, golfRounds, gpName, nbaGame, nflGame, ufcEvent, usTv, withScores,
 } from "../board.js";
 import { icelandGame } from "../iceland.js";
+import { dartsGames } from "../darts.js";
 
 const side = (homeAway, id, name, score, extra = {}) =>
   ({ homeAway, score, team: { id, shortDisplayName: name, logo: `https://x/${id}.png` }, ...extra });
@@ -117,4 +118,50 @@ test("Besta deildin: a blank status follows the clock", () => {
   assert.equal(icelandGame(m, Date.parse("2026-05-01T18:00Z")).state, "pre");
   assert.equal(icelandGame(m, Date.parse("2026-05-01T18:00Z")).score, null);
   assert.deepEqual(icelandGame(m, Date.parse("2026-05-02T12:00Z")).score, { h: 2, a: 0, pens: null });
+});
+
+const nba = (broadcasts, more = {}) => ({ id: "9", date: "2026-12-28T02:00Z", competitions: [{
+  date: "2026-12-28T02:00Z", broadcasts, status: { type: { state: "pre", name: "STATUS_SCHEDULED" } }, ...more,
+  competitors: [{ homeAway: "home", score: "0", team: { id: "13", shortDisplayName: "Lakers" } },
+    { homeAway: "away", score: "0", team: { id: "364", shortDisplayName: "Grizzlies" } }] }] });
+
+test("NBA: national TV by name, local stations as League Pass", () => {
+  const big = nbaGame(nba([{ market: "national", names: ["NBC"] }, { market: "home", names: ["Spectrum"] }]));
+  assert.deepEqual([big.featured, big.tv, big.score], [true, ["NBC"], null]);
+  const local = nbaGame(nba([{ market: "away", names: ["NBA League Pass", "KSBI"] }]));
+  assert.deepEqual([local.featured, local.tv], [false, ["League Pass"]]);
+  assert.equal(local.away.id, "nba-364"); // never Liverpool's id
+  const live = nbaGame(nba([], { status: { type: { state: "in", name: "STATUS_IN_PROGRESS", shortDetail: "3:24 - 3rd" } } }));
+  assert.deepEqual([live.state, live.clock], ["live", "3:24 - 3rd"]);
+  assert.equal(nbaGame(nba([], { notes: [{ headline: "NBA Paris Game" }] })).uk, "Prime Video");
+});
+
+const bout = (date, state, a, b, won) => ({ date, status: { type: { state } }, broadcasts: [{ names: ["Paramount+"] }],
+  competitors: [{ athlete: { displayName: a }, winner: won === a }, { athlete: { displayName: b }, winner: won === b }] });
+const card = (s1, s2, s3) => ({ id: "4", name: "UFC 336: Van vs. Kape", date: "2027-01-31T00:00Z", competitions: [
+  bout("2027-01-31T00:00Z", s1, "P1", "P2", s1 === "post" && "P1"),
+  bout("2027-01-31T02:00Z", s2, "C1", "C2", ""),
+  bout("2027-01-31T02:00Z", s3, "Manel Kape", "Joshua Van", s3 === "post" && "Joshua Van")] });
+
+test("UFC: the main card's time, the main event first, hidden with the scores", () => {
+  assert.equal(ufcEvent(card("pre", "pre", "pre")).start, "2027-01-31T02:00:00.000Z");
+  assert.equal(ufcEvent(card("post", "pre", "pre")).state, "live"); // between two bouts
+  const done = ufcEvent(card("post", "post", "post"));
+  assert.equal(done.state, "post");
+  assert.deepEqual(done.fights, [{ won: "Joshua Van", lost: "Manel Kape" }, { drawn: ["C1", "C2"] }]);
+  const out = withScores(done, false);
+  assert.equal("fights" in out, false);
+  assert.equal(out.hidden, true);
+});
+
+test("darts: the clock decides, and there is no result to hide", () => {
+  const at = (iso, id) => dartsGames(Date.parse(iso)).find((g) => g.id === id);
+  assert.equal(at("2027-01-03T19:00Z", "d2027010320").state, "pre");
+  assert.equal(at("2027-01-03T21:00Z", "d2027010320").state, "live");
+  assert.equal(at("2027-01-04T09:00Z", "d2027010320").state, "post");
+  assert.equal(withScores(at("2027-01-04T09:00Z", "d2027010320"), false).hidden, false);
+  const all = dartsGames(0);
+  assert.equal(new Set(all.map((g) => g.id)).size, all.length);
+  assert.equal(all.find((g) => g.round === "Finals night").start.slice(0, 10), "2027-05-27");
+  assert.ok(all.filter((g) => g.title === "Premier League Darts").every((g) => new Date(g.start).getUTCDay() === 4));
 });

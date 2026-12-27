@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ukTv } from "./tv.js";
 import {
-  COMPS, COMP_NAME, SPORTS, addDays, backSoon, countdown, dayName, dayNumber, dayOf, headline,
+  COMPS, COMP_NAME, SPORTS, addDays, backSoon, countdown, dayName, dayNumber, dayOf, fold, headline,
   isMine, isMyTeam, longDay, myNext, nameOf, near, nightOf, shortDate, sportsInSeason, timeOf, today,
 } from "./schedule.js";
 import "./styles.css";
@@ -240,7 +240,8 @@ function Game({ g: sent, full, onOpen }) {
   const over = g.state === "post";
   // Hidden by the server, and not opened yet.
   const locked = g.sport === "golf" ? g.teesTell && !g.tees : Boolean(g.hidden);
-  const hasMore = !locked && over && g.sport !== "golf";
+  const fights = g.fights || [];
+  const hasMore = !locked && over && g.sport !== "golf" && g.sport !== "darts";
   const showMore = hasMore && (more ?? (isMine(g) && g.goals.length > 0));
 
   const names = g.home && g.away ? (
@@ -276,6 +277,21 @@ function Game({ g: sent, full, onOpen }) {
       {!locked && podium.length > 0 && (
         <div className="note">{podium.map((p, i) => <span key={p} className="place"><i>{i + 1}</i> {p}</span>)}</div>
       )}
+      {!locked && fights.length > 0 && (
+        <div className="note">
+          {(showMore || g.state === "live" ? fights : fights.slice(0, 1)).map((f) => (
+            <p key={f.won || f.drawn.join()}>
+              {f.won ? <><b>{f.won}</b> beat {f.lost}</> : `${f.drawn.join(" v ")}, no winner`}
+            </p>
+          ))}
+        </div>
+      )}
+      {g.sport === "darts" && (g.card.length > 0 || over) && (
+        <div className="note">
+          {g.card.map((m) => <span key={m} className="place">{m}</span>)}
+          {over && <a href="https://www.pdc.tv/" target="_blank" rel="noopener noreferrer">Results on pdc.tv</a>}
+        </div>
+      )}
       {!locked && tees.length > 0 && (
         <div className="note tees">
           {tees.map((t) => (
@@ -299,6 +315,24 @@ function Game({ g: sent, full, onOpen }) {
           onClick={() => setMore(!showMore)} />
       )}
     </article>
+  );
+}
+
+function Comp({ name, list, all, opened, onOpen }) {
+  const [open, setOpen] = useState(false);
+  const short = all ? list : fold(list);
+  const shown = open ? list : short;
+  const same = list[0].home && list[0].round && list.every((g) => g.round === list[0].round);
+  return (
+    <section>
+      <h2>{name}{same && <small>{list[0].round}</small>}</h2>
+      {shown.map((g) => <Game key={g.id} g={g} full={opened[g.id]} onOpen={onOpen} />)}
+      {short.length < list.length && (
+        <button className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show fewer" : `Show all ${list.length} games`}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -402,10 +436,7 @@ export default function App() {
             {COMPS.map(([id, name]) => {
               const l = list.filter((g) => g.comp === id);
               return l.length > 0 && (
-                <section key={id}>
-                  <h2>{name}{l[0].round && l[0].home && l.every((g) => g.round === l[0].round) && <small>{l[0].round}</small>}</h2>
-                  {l.map((g) => <Game key={g.id} g={g} full={opened[g.id]} onOpen={open} />)}
-                </section>
+                <Comp key={`${id} ${day}`} name={name} list={l} all={sport !== "all"} opened={opened} onOpen={open} />
               );
             })}
             {board && !list.length && (
@@ -450,7 +481,7 @@ export default function App() {
       <footer>
         <div className="in">
           <p>Times are shown in your own time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). Games after midnight are listed with the evening before.</p>
-          <p>US channels are listed per game by ESPN. UK channels follow the broadcasting deals, so a single game can differ. Fixtures and results come from ESPN and TheSportsDB.</p>
+          <p>US channels are listed per game by ESPN. UK channels follow the broadcasting deals, so a single game can differ. Fixtures and results come from ESPN and TheSportsDB, the darts calendar from the PDC.</p>
         </div>
       </footer>
     </>
