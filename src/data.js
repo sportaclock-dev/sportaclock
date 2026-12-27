@@ -101,16 +101,24 @@ function useAnswer(url) {
   const [got, setGot] = useState({});
   useEffect(() => {
     let alive = true;
+    let at = 0; // when it was last asked for; 0 after a failure
     const load = () => {
-      if (document.hidden) return;
+      at = Date.now();
       getJson(url).then(
         (data) => alive && setGot({ url, data }),
-        (err) => alive && setGot((p) => (p.url === url && p.data ? p : { url, error: err.status || 1 })),
+        (err) => {
+          at = 0;
+          if (alive) setGot((p) => (p.url === url && p.data ? p : { url, error: err.status || 1 }));
+        },
       );
     };
+    // The first time always, or a page opened in a background tab would have
+    // nothing to show when it is looked at. After that only while it is seen.
+    const again = () => { if (!document.hidden && Date.now() - at > 5 * 60000) load(); };
     load();
-    const id = setInterval(load, 5 * 60000);
-    return () => { alive = false; clearInterval(id); };
+    const id = setInterval(again, 60000);
+    document.addEventListener("visibilitychange", again);
+    return () => { alive = false; clearInterval(id); document.removeEventListener("visibilitychange", again); };
   }, [url]);
   return got.url === url ? got : {};
 }
